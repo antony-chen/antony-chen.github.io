@@ -1725,14 +1725,16 @@ def forecast_load_with_offset(load_df, temp_df,
         fdf = merged[merged[feeder_col] == feeder].copy()
         t_start = fdf[time_col].min()
         t_max   = fdf[time_col].max()
-        # number of complete 7-day blocks in the data
-        n_complete = int((t_max - t_start).total_seconds() / (7 * 24 * 3600))
-        if n_complete < 3:
-            print(f"  [{feeder}] less than 3 weeks of data — skipped")
-            continue
-        # last week = forecast; second-to-last = validation; everything before = history
-        t_split2 = t_start + pd.Timedelta(days=7 * (n_complete - 1))
+        # last 7 days always = forecast; second-to-last 7 days = validation
+        t_split2 = t_max - pd.Timedelta(days=7)
         t_split1 = t_split2 - pd.Timedelta(days=7)
+        if t_split2 <= t_start:
+            print(f"  [{feeder}] data window ≤ 7 days — cannot hold out a forecast week, skipped")
+            continue
+        # if history is too short for a full validation week the existing
+        # empty-validation fallback (r-threshold heuristic) handles it
+        if t_split1 < t_start:
+            t_split1 = t_start
 
         train_orig = fdf[fdf[time_col] < t_split1].copy()
         val_orig   = fdf[(fdf[time_col] >= t_split1) & (fdf[time_col] < t_split2)].copy()
