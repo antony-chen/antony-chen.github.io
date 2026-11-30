@@ -1721,6 +1721,20 @@ def forecast_load_with_offset(load_df, temp_df,
     feeders = sorted(merged[feeder_col].dropna().unique())
     print(f"{len(feeders)} feeder(s): {feeders}")
 
+    _DOW_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    def _annotate_dow(ax, index):
+        """Draw a faint midnight line + day-of-week label for each day in index."""
+        import matplotlib.dates as _mdates
+        days = pd.DatetimeIndex(
+            pd.Series(index).dt.normalize().drop_duplicates().values
+        ).sort_values()
+        ylim = ax.get_ylim()
+        for day in days:
+            ax.axvline(day, color="lightgrey", linewidth=0.6, zorder=0)
+            ax.text(day, ylim[1], _DOW_NAMES[day.dayofweek],
+                    fontsize=7, color="grey", va="bottom", ha="left", clip_on=True)
+
     for feeder in feeders:
         fdf = merged[merged[feeder_col] == feeder].copy()
         t_start = fdf[time_col].min()
@@ -2095,7 +2109,7 @@ def forecast_load_with_offset(load_df, temp_df,
                              label=_dow_names[dow])
             ax_prof.set_xlabel("hour of day")
             ax_prof.set_ylabel(load_col)
-            ax_prof.set_title(f"History hourly load profile  ({w1} / {w2})")
+            ax_prof.set_title("Hourly profile (history)")
             ax_prof.legend(fontsize=7, ncol=2)
             ax_prof.set_xticks(range(0, 24, 3))
 
@@ -2110,7 +2124,7 @@ def forecast_load_with_offset(load_df, temp_df,
             ax_ts12.plot(ts_load_12.index, ts_load_12.values, color="steelblue",
                          linewidth=0.7, label=load_col, alpha=0.85)
             ax_ts12.set_ylabel(load_col)
-            ax_ts12.set_title(f"History — Load  ({w1} / {w2})")
+            ax_ts12.set_title(f"History load  ({w1})")
             ax_ts12.legend(fontsize=8)
             ax_ts12.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d"))
             plt.setp(ax_ts12.get_xticklabels(), rotation=30, ha="right")
@@ -2134,9 +2148,10 @@ def forecast_load_with_offset(load_df, temp_df,
             ax_fcr.tick_params(axis="y", labelcolor="#9B7FBF")
             _lines_fc = ax_fc.get_lines() + ax_fcr.get_lines()
             ax_fc.legend(_lines_fc, [l.get_label() for l in _lines_fc], fontsize=8)
-            ax_fc.set_title(f"Forecast week — forecast vs actual  ({w3})")
-            ax_fc.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d %H:%M"))
+            ax_fc.set_title(f"Forecast  ({w3})")
+            ax_fc.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d"))
             plt.setp(ax_fc.get_xticklabels(), rotation=30, ha="right")
+            _annotate_dow(ax_fc, w3s.index)
 
             fig.tight_layout()
             plt.show()
@@ -2268,8 +2283,9 @@ def forecast_load_with_offset(load_df, temp_df,
         _lines_fc = ax_fc.get_lines() + ax_fcr.get_lines()
         ax_fc.legend(_lines_fc, [l.get_label() for l in _lines_fc], fontsize=8)
         ax_fc.set_title(f"Forecast  ({w3})")
-        ax_fc.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d %H:%M"))
+        ax_fc.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d"))
         plt.setp(ax_fc.get_xticklabels(), rotation=30, ha="right")
+        _annotate_dow(ax_fc, w3s.index)
 
         fig.tight_layout()
         plt.show()
