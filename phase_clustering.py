@@ -1206,7 +1206,7 @@ def forecast_load_from_temperature(load_df, temp_df,
                 return (float(np.mean(np.abs(r))), float(np.sqrt(np.mean(r ** 2))),
                         float(np.corrcoef(ya, yf)[0, 1]))
 
-        # ── step 1: fit both models on week 1 ───────────────────────────────
+        # ── step 1: fit both models on all history before validation week ──────
         x_train = train[temp_col].values
         y_train = train[load_col].values
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -1677,10 +1677,14 @@ def forecast_load_with_offset(load_df, temp_df,
     """
     Offset-aware three-week load forecast per feeder.
 
-    Week 1  — fit periodic profile + temperature model (with peak-offset shift).
-    Week 2  — validate both models; choose winner by MAE.
-    Weeks 1+2 — retrain winner on combined window.
-    Week 3  — held-out forecast / evaluation.
+    All weeks except last two — history used to fit models and build
+        day-of-week seasonality / residual profiles.
+    Second-to-last week     — validate both models; choose winner by MAE.
+    Last week               — held-out forecast / evaluation.
+
+    Requires at least 3 complete weeks; with more data the seasonality
+    profiles are built from all available history, making the day-of-week
+    correction progressively more accurate.
 
     Returns a dict keyed by feeder containing:
         forecast_method              — "periodic" or "temperature"
@@ -1719,19 +1723,24 @@ def forecast_load_with_offset(load_df, temp_df,
 
     for feeder in feeders:
         fdf = merged[merged[feeder_col] == feeder].copy()
-        t_start  = fdf[time_col].min()
-        t_split1 = t_start + pd.Timedelta(days=7)
-        t_split2 = t_start + pd.Timedelta(days=14)
-        if fdf[time_col].max() < t_split2:
+        t_start = fdf[time_col].min()
+        t_max   = fdf[time_col].max()
+        # number of complete 7-day blocks in the data
+        n_complete = int((t_max - t_start).total_seconds() / (7 * 24 * 3600))
+        if n_complete < 3:
             print(f"  [{feeder}] less than 3 weeks of data — skipped")
             continue
+        # last week = forecast; second-to-last = validation; everything before = history
+        t_split2 = t_start + pd.Timedelta(days=7 * (n_complete - 1))
+        t_split1 = t_split2 - pd.Timedelta(days=7)
 
         train_orig = fdf[fdf[time_col] < t_split1].copy()
         val_orig   = fdf[(fdf[time_col] >= t_split1) & (fdf[time_col] < t_split2)].copy()
         test_orig  = fdf[fdf[time_col] >= t_split2].copy()
+        # w1 = full history period, w2 = validation week, w3 = forecast week
         w1 = f"{t_start.date()} – {(t_split1 - pd.Timedelta(days=1)).date()}"
         w2 = f"{t_split1.date()} – {(t_split2 - pd.Timedelta(days=1)).date()}"
-        w3 = f"{t_split2.date()} – {fdf[time_col].max().date()}"
+        w3 = f"{t_split2.date()} – {t_max.date()}"
 
         if len(train_orig) < 2 or len(val_orig) < 2 or test_orig.empty:
             print(f"  [{feeder}] insufficient data in one of the windows — skipped")
@@ -1746,7 +1755,7 @@ def forecast_load_with_offset(load_df, temp_df,
         import matplotlib.gridspec as gridspec
         import matplotlib.dates as mdates
 
-        # ── step 1: fit both models on week 1 ───────────────────────────────
+        # ── step 1: fit both models on all history before validation week ──────
 
         # periodic profile from raw week-1 load
         fload_w1p = load_df[
@@ -2031,7 +2040,7 @@ def forecast_load_with_offset(load_df, temp_df,
                              label=_dow_names[dow])
             ax_prof.set_xlabel("hour of day")
             ax_prof.set_ylabel(load_col)
-            ax_prof.set_title(f"Weeks 1+2 hourly load profile  ({w1} / {w2})")
+            ax_prof.set_title(f"History hourly load profile  ({w1} / {w2})")
             ax_prof.legend(fontsize=7, ncol=2)
             ax_prof.set_xticks(range(0, 24, 3))
 
@@ -2046,7 +2055,7 @@ def forecast_load_with_offset(load_df, temp_df,
             ax_ts12.plot(ts_load_12.index, ts_load_12.values, color="steelblue",
                          linewidth=0.7, label=load_col, alpha=0.85)
             ax_ts12.set_ylabel(load_col)
-            ax_ts12.set_title(f"Weeks 1+2 — Load  ({w1} / {w2})")
+            ax_ts12.set_title(f"History — Load  ({w1} / {w2})")
             ax_ts12.legend(fontsize=8)
             ax_ts12.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d"))
             plt.setp(ax_ts12.get_xticklabels(), rotation=30, ha="right")
@@ -2070,7 +2079,7 @@ def forecast_load_with_offset(load_df, temp_df,
             ax_fcr.tick_params(axis="y", labelcolor="seagreen")
             _lines_fc = ax_fc.get_lines() + ax_fcr.get_lines()
             ax_fc.legend(_lines_fc, [l.get_label() for l in _lines_fc], fontsize=8)
-            ax_fc.set_title(f"Week 3 — forecast vs actual  ({w3})")
+            ax_fc.set_title(f"Forecast week — forecast vs actual  ({w3})")
             ax_fc.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d %H:%M"))
             plt.setp(ax_fc.get_xticklabels(), rotation=30, ha="right")
 
@@ -2153,7 +2162,7 @@ def forecast_load_with_offset(load_df, temp_df,
                         linestyle="--", label="quadratic")
         ax_scatter.set_xlabel(temp_col)
         ax_scatter.set_ylabel(load_col)
-        ax_scatter.set_title(f"Weeks 1+2 (shifted {-offset_h:+d}h) — final fit  ({w1} / {w2})")
+        ax_scatter.set_title(f"History (shifted {-offset_h:+d}h) — final fit  ({w1} / {w2})")
         ax_scatter.legend(fontsize=8)
 
         # top-right: weeks 1+2 dual-axis time series
@@ -2182,7 +2191,7 @@ def forecast_load_with_offset(load_df, temp_df,
         ax_ts12r.tick_params(axis="y", labelcolor="darkorange")
         lines12 = ax_ts12.get_lines() + ax_ts12r.get_lines()
         ax_ts12.legend(lines12, [l.get_label() for l in lines12], fontsize=8, loc="upper left")
-        ax_ts12.set_title(f"Weeks 1+2 — Load & Temperature  ({w1} / {w2})")
+        ax_ts12.set_title(f"History — Load & Temperature  ({w1} / {w2})")
         ax_ts12.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d"))
         plt.setp(ax_ts12.get_xticklabels(), rotation=30, ha="right")
 
@@ -2208,7 +2217,7 @@ def forecast_load_with_offset(load_df, temp_df,
         ax_fcr.tick_params(axis="y", labelcolor="seagreen")
         _lines_fc = ax_fc.get_lines() + ax_fcr.get_lines()
         ax_fc.legend(_lines_fc, [l.get_label() for l in _lines_fc], fontsize=8)
-        ax_fc.set_title(f"Week 3 — forecast vs actual  ({w3})")
+        ax_fc.set_title(f"Forecast week — forecast vs actual  ({w3})")
         ax_fc.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d %H:%M"))
         plt.setp(ax_fc.get_xticklabels(), rotation=30, ha="right")
 
