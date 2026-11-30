@@ -1371,10 +1371,10 @@ def forecast_load_from_temperature(load_df, temp_df,
                      label=f"periodic  MAE={mae:.4g}  r={forecast_r:.3f}", alpha=0.9)
             ax4.set_ylabel(load_col)
             ax4r = ax4.twinx()
-            ax4r.plot(_te_s.index, _te_s[temp_col], color="seagreen",
-                      linewidth=0.7, alpha=0.7, label=temp_col)
-            ax4r.set_ylabel(temp_col, color="seagreen")
-            ax4r.tick_params(axis="y", labelcolor="seagreen")
+            ax4r.plot(_te_s.index, _te_s[temp_col], color="#9B7FBF",
+                      linewidth=0.7, linestyle=":", alpha=0.5, label=temp_col)
+            ax4r.set_ylabel(temp_col, color="#9B7FBF")
+            ax4r.tick_params(axis="y", labelcolor="#9B7FBF")
             _lines4 = ax4.get_lines() + ax4r.get_lines()
             ax4.legend(_lines4, [l.get_label() for l in _lines4], fontsize=8)
             ax4.set_title(f"Week 3 forecast vs actual  ({w3})")
@@ -1490,10 +1490,10 @@ def forecast_load_from_temperature(load_df, temp_df,
                  label=f"quadratic  MAE={mae2:.4g}  r={forecast_r2:.3f}", alpha=0.9)
         ax4.set_ylabel(load_col)
         ax4r = ax4.twinx()
-        ax4r.plot(test_sorted.index, test_sorted[temp_col], color="seagreen",
-                  linewidth=0.7, alpha=0.7, label=temp_col)
-        ax4r.set_ylabel(temp_col, color="seagreen")
-        ax4r.tick_params(axis="y", labelcolor="seagreen")
+        ax4r.plot(test_sorted.index, test_sorted[temp_col], color="#9B7FBF",
+                  linewidth=0.7, linestyle=":", alpha=0.5, label=temp_col)
+        ax4r.set_ylabel(temp_col, color="#9B7FBF")
+        ax4r.tick_params(axis="y", labelcolor="#9B7FBF")
         _lines4 = ax4.get_lines() + ax4r.get_lines()
         ax4.legend(_lines4, [l.get_label() for l in _lines4], fontsize=8)
         ax4.set_title(f"Week 3 forecast vs actual  ({w3})")
@@ -2128,10 +2128,10 @@ def forecast_load_with_offset(load_df, temp_df,
                        label=f"periodic  MAE={mae:.4g}  r={forecast_r:.3f}", alpha=0.9)
             ax_fc.set_ylabel(load_col)
             ax_fcr = ax_fc.twinx()
-            ax_fcr.plot(_ts_temp_fc.index, _ts_temp_fc.values, color="seagreen",
-                        linewidth=0.7, alpha=0.7, label=temp_col)
-            ax_fcr.set_ylabel(temp_col, color="seagreen")
-            ax_fcr.tick_params(axis="y", labelcolor="seagreen")
+            ax_fcr.plot(_ts_temp_fc.index, _ts_temp_fc.values, color="#9B7FBF",
+                        linewidth=0.7, linestyle=":", alpha=0.5, label=temp_col)
+            ax_fcr.set_ylabel(temp_col, color="#9B7FBF")
+            ax_fcr.tick_params(axis="y", labelcolor="#9B7FBF")
             _lines_fc = ax_fc.get_lines() + ax_fcr.get_lines()
             ax_fc.legend(_lines_fc, [l.get_label() for l in _lines_fc], fontsize=8)
             ax_fc.set_title(f"Forecast week — forecast vs actual  ({w3})")
@@ -2245,31 +2245,26 @@ def forecast_load_with_offset(load_df, temp_df,
 
         # bottom: forecast with temp-only baseline to show residual impact
         w3s = (week3.set_index(time_col)[
-                   [load_col, "load_forecast_base", "load_forecast", "load_forecast_quad"]]
+                   [load_col, "load_forecast", "load_forecast_quad"]]
                .resample("1h").mean())
         _ts_temp_fc = (temp_df[temp_df[time_col] >= t_split2]
                        .set_index(time_col)[temp_col].astype(float)
                        .groupby(level=0).mean().resample("1h").mean())
-        _mae_base = float(np.mean(np.abs(w3s[load_col].dropna().values -
-                                         w3s["load_forecast_base"].reindex(
-                                             w3s[load_col].dropna().index).values)))
         ax_fc.plot(w3s.index, w3s[load_col], color="steelblue",
                    linewidth=0.9, label="actual", alpha=0.9)
-        ax_fc.plot(w3s.index, w3s["load_forecast_base"], color="grey",
-                   linewidth=0.8, linestyle=":", alpha=0.8,
-                   label=f"temp only  MAE={_mae_base:.4g}")
         ax_fc.plot(w3s.index, w3s["load_forecast"], color="crimson",
                    linewidth=0.9, linestyle="--", alpha=0.9,
-                   label=f"lin+resid  MAE={mae:.4g}  r={forecast_r:.3f}")
-        ax_fc.plot(w3s.index, w3s["load_forecast_quad"], color="darkorange",
+                   label=f"linear  MAE={mae:.4g}  r={forecast_r:.3f}")
+        ax_fc.plot(w3s.index, w3s["load_forecast_quad"], color="mediumseagreen",
                    linewidth=0.9, linestyle="-.", alpha=0.9,
-                   label=f"quad+resid  MAE={mae2:.4g}  r={forecast_r2:.3f}")
+                   label=f"quadratic  MAE={mae2:.4g}  r={forecast_r2:.3f}")
         ax_fc.set_ylabel(load_col)
         ax_fcr = ax_fc.twinx()
-        ax_fcr.plot(_ts_temp_fc.index, _ts_temp_fc.values, color="seagreen",
-                    linewidth=0.7, alpha=0.7, label=temp_col)
-        ax_fcr.set_ylabel(temp_col, color="seagreen")
-        ax_fcr.tick_params(axis="y", labelcolor="seagreen")
+        _temp_color = "#9B7FBF"
+        ax_fcr.plot(_ts_temp_fc.index, _ts_temp_fc.values, color=_temp_color,
+                    linewidth=0.7, linestyle=":", alpha=0.5, label=temp_col)
+        ax_fcr.set_ylabel(temp_col, color=_temp_color)
+        ax_fcr.tick_params(axis="y", labelcolor=_temp_color)
         _lines_fc = ax_fc.get_lines() + ax_fcr.get_lines()
         ax_fc.legend(_lines_fc, [l.get_label() for l in _lines_fc], fontsize=8)
         ax_fc.set_title(f"Forecast  ({w3})")
