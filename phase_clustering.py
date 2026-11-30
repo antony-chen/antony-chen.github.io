@@ -1779,6 +1779,57 @@ def forecast_load_with_offset(load_df, temp_df,
         if np.isnan(train_r_check):
             train_r_check = 0.0
 
+        # ── predictability check ─────────────────────────────────────────────
+        # Compare hourly profiles of each historical week against each other.
+        # A feeder is flagged as hard to predict when temp correlation is low
+        # AND the week-to-week profile shape or magnitude is unstable.
+        _hist_load = load_df[
+            (load_df[feeder_col] == feeder) &
+            (load_df[time_col] >= t_start) &
+            (load_df[time_col] < t_split2)
+        ].copy()
+        _hist_load[load_col] = _hist_load[load_col].astype(float)
+        _hist_load["_h"]    = _hist_load[time_col].dt.hour
+        _hist_load["_wnum"] = ((_hist_load[time_col] - t_start).dt.days // 7).astype(int)
+
+        _week_profiles = {}
+        for _wn, _wg in _hist_load.groupby("_wnum"):
+            _hp = _wg.groupby("_h")[load_col].mean()
+            if len(_hp) >= 12:
+                _week_profiles[_wn] = _hp
+
+        _profile_corrs = []
+        _wkeys = sorted(_week_profiles)
+        for _i in range(len(_wkeys)):
+            for _j in range(_i + 1, len(_wkeys)):
+                _a = _week_profiles[_wkeys[_i]]
+                _b = _week_profiles[_wkeys[_j]]
+                _c = _a.index.intersection(_b.index)
+                if len(_c) >= 4:
+                    _profile_corrs.append(_corr(_a.reindex(_c), _b.reindex(_c)))
+
+        mean_profile_r = float(np.nanmean(_profile_corrs)) if _profile_corrs else float("nan")
+
+        _weekly_means = [float(_v.mean()) for _v in _week_profiles.values()]
+        cv_weekly = (float(np.std(_weekly_means) / np.mean(_weekly_means))
+                     if len(_weekly_means) >= 2 and np.mean(_weekly_means) != 0
+                     else float("nan"))
+
+        low_temp_corr  = abs(train_r_check) < 0.3
+        unstable_shape = (not np.isnan(mean_profile_r) and mean_profile_r < 0.6)
+        unstable_mag   = (not np.isnan(cv_weekly) and cv_weekly > 0.25)
+        is_hard_to_predict = low_temp_corr and (unstable_shape or unstable_mag)
+
+        if is_hard_to_predict:
+            _reasons = []
+            if low_temp_corr:
+                _reasons.append(f"temp r={train_r_check:.3f}")
+            if unstable_shape:
+                _reasons.append(f"profile r={mean_profile_r:.3f}")
+            if unstable_mag:
+                _reasons.append(f"load CV={cv_weekly:.3f}")
+            print(f"  [{feeder}] *** hard to predict: {', '.join(_reasons)} ***")
+
         # compute offset from week-1 merged data
         _tr1 = train_orig.copy()
         _tr1["_date"] = _tr1[time_col].dt.date
@@ -2007,6 +2058,8 @@ def forecast_load_with_offset(load_df, temp_df,
                 "mae": mae, "rmse": rmse, "forecast_r": forecast_r,
                 "mae_quad": mae, "rmse_quad": rmse, "forecast_r_quad": forecast_r,
                 "coef_quad": [], "week3": week3,
+                "hard_to_predict": is_hard_to_predict,
+                "mean_profile_r": mean_profile_r, "cv_weekly": cv_weekly,
             }
 
             if not plot:
@@ -2141,6 +2194,8 @@ def forecast_load_with_offset(load_df, temp_df,
             "mae": mae, "rmse": rmse, "forecast_r": forecast_r,
             "mae_quad": mae2, "rmse_quad": rmse2, "forecast_r_quad": forecast_r2,
             "coef_quad": coef2_final.tolist(), "week3": week3,
+            "hard_to_predict": is_hard_to_predict,
+            "mean_profile_r": mean_profile_r, "cv_weekly": cv_weekly,
         }
 
         if not plot:
