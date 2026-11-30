@@ -1319,8 +1319,8 @@ def forecast_load_from_temperature(load_df, temp_df,
 
             fig, axes = plt.subplots(2, 2, figsize=(14, 10))
             fig.suptitle(
-                f"Feeder: {feeder}  [periodic  val_per={val_mae_periodic:.4g}  val_temp={val_mae_temperature:.4g}]",
-                fontsize=12)
+                f"{feeder}  |  periodic  val_per={val_mae_periodic:.4g}  val_temp={val_mae_temperature:.4g}",
+                fontsize=11)
 
             hours = np.arange(24)
 
@@ -2067,8 +2067,8 @@ def forecast_load_with_offset(load_df, temp_df,
 
             fig = plt.figure(figsize=(14, 10))
             fig.suptitle(
-                f"Feeder: {feeder}  [periodic  val_per={val_mae_periodic:.4g}  val_temp={val_mae_temperature:.4g}]",
-                fontsize=12)
+                f"{feeder}  |  periodic  val_per={val_mae_periodic:.4g}  val_temp={val_mae_temperature:.4g}",
+                fontsize=11)
             gs = gridspec.GridSpec(2, 2, figure=fig, hspace=0.45, wspace=0.35)
             ax_prof = fig.add_subplot(gs[0, 0])
             ax_ts12 = fig.add_subplot(gs[0, 1])
@@ -2147,10 +2147,12 @@ def forecast_load_with_offset(load_df, temp_df,
         ftemp_w3[temp_col] = ftemp_w3[temp_col].astype(float)
         ftemp_w3["_h"]   = (ftemp_w3[time_col] + pd.Timedelta(hours=offset_h)).dt.hour
         ftemp_w3["_dow"] = (ftemp_w3[time_col] + pd.Timedelta(hours=offset_h)).dt.dayofweek
-        ftemp_w3["load_forecast"]      = (np.polyval(coef1_final, ftemp_w3[temp_col].values)
-                                          + ftemp_w3.apply(lambda r: _resid(r, rp1_f, rh1_f), axis=1).values)
-        ftemp_w3["load_forecast_quad"] = (np.polyval(coef2_final, ftemp_w3[temp_col].values)
-                                          + ftemp_w3.apply(lambda r: _resid(r, rp2_f, rh2_f), axis=1).values)
+        _fc_base                        = np.polyval(coef1_final, ftemp_w3[temp_col].values)
+        _resid_lin                      = ftemp_w3.apply(lambda r: _resid(r, rp1_f, rh1_f), axis=1).values
+        _resid_quad                     = ftemp_w3.apply(lambda r: _resid(r, rp2_f, rh2_f), axis=1).values
+        ftemp_w3["load_forecast_base"]  = _fc_base
+        ftemp_w3["load_forecast"]       = _fc_base + _resid_lin
+        ftemp_w3["load_forecast_quad"]  = np.polyval(coef2_final, ftemp_w3[temp_col].values) + _resid_quad
         ftemp_w3[time_col] = ftemp_w3[time_col] + pd.Timedelta(hours=offset_h)
         ftemp_w3.drop(columns=["_h", "_dow"], inplace=True)
 
@@ -2162,7 +2164,7 @@ def forecast_load_with_offset(load_df, temp_df,
 
         week3_raw = pd.merge(
             fload_w3[[time_col, feeder_col, load_col]],
-            ftemp_w3[[time_col, "load_forecast", "load_forecast_quad"]],
+            ftemp_w3[[time_col, "load_forecast_base", "load_forecast", "load_forecast_quad"]],
             on=time_col, how="inner"
         ).dropna(subset=[load_col, "load_forecast", "load_forecast_quad"])
 
@@ -2171,7 +2173,8 @@ def forecast_load_with_offset(load_df, temp_df,
             continue
 
         week3 = (week3_raw
-                 .set_index(time_col)[[load_col, "load_forecast", "load_forecast_quad"]]
+                 .set_index(time_col)[[load_col, "load_forecast_base",
+                                       "load_forecast", "load_forecast_quad"]]
                  .resample("1h").mean().dropna().reset_index())
 
         y_actual  = week3[load_col].values
@@ -2201,71 +2204,66 @@ def forecast_load_with_offset(load_df, temp_df,
         if not plot:
             continue
 
-        fig = plt.figure(figsize=(14, 10))
-        fig.suptitle(
-            f"Feeder: {feeder}  (offset={offset_h:+d}h  val_per={val_mae_periodic:.4g}  val_temp={val_mae_temperature:.4g})",
-            fontsize=12)
-        gs = gridspec.GridSpec(2, 2, figure=fig, hspace=0.45, wspace=0.35)
+        _dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+        fig = plt.figure(figsize=(14, 11))
+        fig.suptitle(f"{feeder}  |  temp  offset={offset_h:+d}h  r={train12_r:.3f}",
+                     fontsize=11)
+        gs = gridspec.GridSpec(2, 2, figure=fig, hspace=0.5, wspace=0.4)
         ax_scatter = fig.add_subplot(gs[0, 0])
-        ax_ts12    = fig.add_subplot(gs[0, 1])
+        ax_resid   = fig.add_subplot(gs[0, 1])
         ax_fc      = fig.add_subplot(gs[1, :])
 
-        # top-left: shifted weeks 1+2 scatter + final fit
+        # top-left: scatter + fit lines
         ax_scatter.scatter(x12, y12, s=8, alpha=0.4, linewidths=0)
         xline = np.linspace(x12.min(), x12.max(), 200)
         ax_scatter.plot(xline, np.polyval(coef1_final, xline), color="crimson", linewidth=1.5,
-                        label=f"linear  slope={slope:.3g}  r={train12_r:.3f}")
-        ax_scatter.plot(xline, np.polyval(coef2_final, xline), color="darkorange", linewidth=1.5,
-                        linestyle="--", label="quadratic")
+                        label=f"lin  r={train12_r:.3f}")
+        ax_scatter.plot(xline, np.polyval(coef2_final, xline), color="darkorange",
+                        linewidth=1.5, linestyle="--", label="quad")
         ax_scatter.set_xlabel(temp_col)
         ax_scatter.set_ylabel(load_col)
-        ax_scatter.set_title(f"History (shifted {-offset_h:+d}h) — final fit  ({w1} / {w2})")
+        ax_scatter.set_title("Temp vs load (history)")
         ax_scatter.legend(fontsize=8)
 
-        # top-right: weeks 1+2 dual-axis time series
-        _load_w12 = load_df[
-            (load_df[feeder_col] == feeder) &
-            (load_df[time_col] >= t_start) &
-            (load_df[time_col] < t_split2)
-        ].copy()
-        _temp_w12 = temp_df[
-            (temp_df[time_col] >= t_start) & (temp_df[time_col] < t_split2)
-        ].copy()
-        _load_w12[load_col] = _load_w12[load_col].astype(float)
-        _temp_w12[temp_col] = _temp_w12[temp_col].astype(float)
-        ts_load = (_load_w12.set_index(time_col)[load_col]
-                   .groupby(level=0).mean().resample("1h").mean())
-        ts_temp = (_temp_w12.set_index(time_col)[temp_col]
-                   .groupby(level=0).mean().resample("1h").mean())
-        ax_ts12.plot(ts_load.index, ts_load.values, color="steelblue",
-                     linewidth=0.7, label=load_col, alpha=0.85)
-        ax_ts12.set_ylabel(load_col, color="steelblue")
-        ax_ts12.tick_params(axis="y", labelcolor="steelblue")
-        ax_ts12r = ax_ts12.twinx()
-        ax_ts12r.plot(ts_temp.index, ts_temp.values, color="darkorange",
-                      linewidth=0.7, label=temp_col, alpha=0.85)
-        ax_ts12r.set_ylabel(temp_col, color="darkorange")
-        ax_ts12r.tick_params(axis="y", labelcolor="darkorange")
-        lines12 = ax_ts12.get_lines() + ax_ts12r.get_lines()
-        ax_ts12.legend(lines12, [l.get_label() for l in lines12], fontsize=8, loc="upper left")
-        ax_ts12.set_title(f"History — Load & Temperature  ({w1} / {w2})")
-        ax_ts12.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d"))
-        plt.setp(ax_ts12.get_xticklabels(), rotation=30, ha="right")
+        # top-right: residual profile heatmap (dow × hour)
+        _resid_mat = np.full((7, 24), np.nan)
+        for (_h, _d), _v in rp1_f.items():
+            if 0 <= _d < 7 and 0 <= _h < 24:
+                _resid_mat[_d, _h] = _v
+        _vmax = np.nanmax(np.abs(_resid_mat)) or 1.0
+        im_r = ax_resid.imshow(_resid_mat, aspect="auto", cmap="RdBu_r",
+                               vmin=-_vmax, vmax=_vmax)
+        ax_resid.set_yticks(range(7))
+        ax_resid.set_yticklabels(_dow_names, fontsize=8)
+        ax_resid.set_xticks(range(0, 24, 3))
+        ax_resid.set_xticklabels([f"{_h:02d}h" for _h in range(0, 24, 3)],
+                                  fontsize=7, rotation=45, ha="right")
+        plt.colorbar(im_r, ax=ax_resid, label=load_col, shrink=0.85)
+        _resid_range = np.nanmax(_resid_mat) - np.nanmin(_resid_mat)
+        ax_resid.set_title(f"Residual profile  (range {_resid_range:.3g} {load_col})")
 
-        # bottom: week-3 actual vs forecast (full width)
-        w3s = (week3.set_index(time_col)[[load_col, "load_forecast", "load_forecast_quad"]]
+        # bottom: forecast with temp-only baseline to show residual impact
+        w3s = (week3.set_index(time_col)[
+                   [load_col, "load_forecast_base", "load_forecast", "load_forecast_quad"]]
                .resample("1h").mean())
         _ts_temp_fc = (temp_df[temp_df[time_col] >= t_split2]
                        .set_index(time_col)[temp_col].astype(float)
                        .groupby(level=0).mean().resample("1h").mean())
-        ax_fc.plot(w3s.index, w3s[load_col], color="steelblue", linewidth=0.9,
-                   label="actual", alpha=0.9)
-        ax_fc.plot(w3s.index, w3s["load_forecast"], color="crimson", linewidth=0.9,
-                   linestyle="--",
-                   label=f"linear  MAE={mae:.4g}  r={forecast_r:.3f}", alpha=0.9)
-        ax_fc.plot(w3s.index, w3s["load_forecast_quad"], color="darkorange", linewidth=0.9,
-                   linestyle=":",
-                   label=f"quadratic  MAE={mae2:.4g}  r={forecast_r2:.3f}", alpha=0.9)
+        _mae_base = float(np.mean(np.abs(w3s[load_col].dropna().values -
+                                         w3s["load_forecast_base"].reindex(
+                                             w3s[load_col].dropna().index).values)))
+        ax_fc.plot(w3s.index, w3s[load_col], color="steelblue",
+                   linewidth=0.9, label="actual", alpha=0.9)
+        ax_fc.plot(w3s.index, w3s["load_forecast_base"], color="grey",
+                   linewidth=0.8, linestyle=":", alpha=0.8,
+                   label=f"temp only  MAE={_mae_base:.4g}")
+        ax_fc.plot(w3s.index, w3s["load_forecast"], color="crimson",
+                   linewidth=0.9, linestyle="--", alpha=0.9,
+                   label=f"lin+resid  MAE={mae:.4g}  r={forecast_r:.3f}")
+        ax_fc.plot(w3s.index, w3s["load_forecast_quad"], color="darkorange",
+                   linewidth=0.9, linestyle="-.", alpha=0.9,
+                   label=f"quad+resid  MAE={mae2:.4g}  r={forecast_r2:.3f}")
         ax_fc.set_ylabel(load_col)
         ax_fcr = ax_fc.twinx()
         ax_fcr.plot(_ts_temp_fc.index, _ts_temp_fc.values, color="seagreen",
@@ -2274,7 +2272,7 @@ def forecast_load_with_offset(load_df, temp_df,
         ax_fcr.tick_params(axis="y", labelcolor="seagreen")
         _lines_fc = ax_fc.get_lines() + ax_fcr.get_lines()
         ax_fc.legend(_lines_fc, [l.get_label() for l in _lines_fc], fontsize=8)
-        ax_fc.set_title(f"Forecast week — forecast vs actual  ({w3})")
+        ax_fc.set_title(f"Forecast  ({w3})")
         ax_fc.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d %H:%M"))
         plt.setp(ax_fc.get_xticklabels(), rotation=30, ha="right")
 
