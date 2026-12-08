@@ -104,6 +104,34 @@ def _drop_outliers(s, k=3.0):
     return s[(s >= q1 - k * iqr) & (s <= q3 + k * iqr)]
 
 
+def score_peak_forecast(y_actual, y_forecast, underpred_weight=2.0):
+    """
+    Score 0–100 for how well the forecast captures the weekly peak load.
+
+    Parameters
+    ----------
+    y_actual, y_forecast : array-like
+    underpred_weight : penalty multiplier applied when the forecast peak
+        is below the actual peak (default 2 — missing the peak costs
+        twice as much as over-forecasting by the same percentage).
+
+    Returns
+    -------
+    score        : float, 0–100 (100 = perfect)
+    actual_peak  : float
+    forecast_peak: float
+    peak_error_pct: float  (positive = over-forecast, negative = under)
+    """
+    actual_peak   = float(np.nanmax(y_actual))
+    forecast_peak = float(np.nanmax(y_forecast))
+    if actual_peak == 0:
+        return float("nan"), actual_peak, forecast_peak, float("nan")
+    peak_error_pct = (forecast_peak - actual_peak) / actual_peak * 100.0
+    weight = underpred_weight if peak_error_pct < 0 else 1.0
+    score  = max(0.0, 100.0 - abs(peak_error_pct) * weight)
+    return score, actual_peak, forecast_peak, peak_error_pct
+
+
 def _corr(a, b):
     with np.errstate(divide="ignore", invalid="ignore"):
         result = float(a.corr(b))
@@ -2060,9 +2088,14 @@ def forecast_load_with_offset(load_df, temp_df,
 
             y_actual = week3[load_col].values
             mae, rmse, forecast_r = _m(y_actual, week3["load_forecast"].values)
+            peak_score, actual_peak, forecast_peak, peak_err_pct = \
+                score_peak_forecast(y_actual, week3["load_forecast"].values)
 
             print(f"  [{feeder}]  val: per_MAE={val_mae_periodic:.4g}  temp_MAE={val_mae_temperature:.4g}  → periodic")
-            print(f"           week 3 ({w3})  MAE={mae:.4g}  RMSE={rmse:.4g}  r={forecast_r:.4f}")
+            print(f"           forecast ({w3})  MAE={mae:.4g}  RMSE={rmse:.4g}  r={forecast_r:.4f}")
+            print(f"           peak: actual={actual_peak:.4g}  forecast={forecast_peak:.4g}"
+                  f"  err={peak_err_pct:+.1f}%  score={peak_score:.1f}/100"
+                  f"{'  ⚠ under' if peak_err_pct < 0 else ''}")
 
             results[feeder] = {
                 "forecast_method": "periodic",
@@ -2072,6 +2105,8 @@ def forecast_load_with_offset(load_df, temp_df,
                 "mae": mae, "rmse": rmse, "forecast_r": forecast_r,
                 "mae_quad": mae, "rmse_quad": rmse, "forecast_r_quad": forecast_r,
                 "coef_quad": [], "week3": week3,
+                "peak_score": peak_score, "actual_peak": actual_peak,
+                "forecast_peak": forecast_peak, "peak_error_pct": peak_err_pct,
                 "hard_to_predict": is_hard_to_predict,
                 "mean_profile_r": mean_profile_r, "cv_weekly": cv_weekly,
             }
@@ -2198,11 +2233,20 @@ def forecast_load_with_offset(load_df, temp_df,
         mae,  rmse,  forecast_r  = _m(y_actual, y_fc_lin)
         mae2, rmse2, forecast_r2 = _m(y_actual, y_fc_quad)
         slope, intercept = slope_final, intercept_final
+        peak_score,  actual_peak,  forecast_peak,  peak_err_pct  = \
+            score_peak_forecast(y_actual, y_fc_lin)
+        peak_score2, actual_peak2, forecast_peak2, peak_err_pct2 = \
+            score_peak_forecast(y_actual, y_fc_quad)
 
         print(f"  [{feeder}]  val: per_MAE={val_mae_periodic:.4g}  temp_MAE={val_mae_temperature:.4g}  → temperature")
         print(f"           offset={offset_h:+d}h  train12_r={train12_r:.4f}  slope={slope:.4g}")
-        print(f"           week-3  linear:    MAE={mae:.4g}  RMSE={rmse:.4g}  r={forecast_r:.4f}")
-        print(f"                   quadratic: MAE={mae2:.4g}  RMSE={rmse2:.4g}  r={forecast_r2:.4f}")
+        print(f"           forecast ({w3})")
+        print(f"             linear:    MAE={mae:.4g}  r={forecast_r:.4f}"
+              f"  peak err={peak_err_pct:+.1f}%  score={peak_score:.1f}/100"
+              f"{'  ⚠ under' if peak_err_pct < 0 else ''}")
+        print(f"             quadratic: MAE={mae2:.4g}  r={forecast_r2:.4f}"
+              f"  peak err={peak_err_pct2:+.1f}%  score={peak_score2:.1f}/100"
+              f"{'  ⚠ under' if peak_err_pct2 < 0 else ''}")
 
         results[feeder] = {
             "forecast_method": "temperature",
@@ -2212,6 +2256,10 @@ def forecast_load_with_offset(load_df, temp_df,
             "mae": mae, "rmse": rmse, "forecast_r": forecast_r,
             "mae_quad": mae2, "rmse_quad": rmse2, "forecast_r_quad": forecast_r2,
             "coef_quad": coef2_final.tolist(), "week3": week3,
+            "peak_score": peak_score, "actual_peak": actual_peak,
+            "forecast_peak": forecast_peak, "peak_error_pct": peak_err_pct,
+            "peak_score_quad": peak_score2, "forecast_peak_quad": forecast_peak2,
+            "peak_error_pct_quad": peak_err_pct2,
             "hard_to_predict": is_hard_to_predict,
             "mean_profile_r": mean_profile_r, "cv_weekly": cv_weekly,
         }
